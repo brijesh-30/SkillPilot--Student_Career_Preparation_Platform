@@ -148,7 +148,7 @@ export default function StatsCards({ onNavigate }) {
           >
             {/* Top accent glow line */}
             <div
-              className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${stat.color} opacity-80 transition group-hover:opacity-100`}
+              className={`absolute inset-x-0 top-0 h-1 bg-linear-to-r ${stat.color} opacity-80 transition group-hover:opacity-100`}
             />
 
             <div className="flex items-start justify-between gap-3">
