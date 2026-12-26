@@ -17,10 +17,12 @@ import {
   User,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { Link, NavLink } from "react-router-dom";
 import { getLearningStreak } from "../utils/learningStreak";
 import { getUserProfile } from "../utils/careerTracks";
 import { exportSkillPilotData, importSkillPilotData } from "../utils/backup";
 import { getAuthStatus, logoutUser, AUTH_EVENT } from "../utils/auth";
+import { getPathFromPage } from "../utils/routes";
 
 const navItems = [
   { label: "Dashboard", icon: LayoutDashboard, badge: null },
@@ -33,8 +35,6 @@ const navItems = [
 ];
 
 export default function Sidebar({
-  activePage = "Dashboard",
-  onNavigate = () => {},
   isMobileOpen = false,
   onCloseMobile = () => {},
   onOpenGoalModal = () => {},
@@ -109,12 +109,9 @@ export default function Sidebar({
       <div>
         {/* Brand & Mobile Close */}
         <div className="flex items-center justify-between">
-          <button
-            type="button"
-            onClick={() => {
-              onNavigate("Dashboard");
-              onCloseMobile();
-            }}
+          <Link
+            to="/"
+            onClick={onCloseMobile}
             className="group flex items-center gap-3 rounded-xl text-left transition"
           >
             <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-linear-to-br from-indigo-500 via-indigo-600 to-violet-600 shadow-md shadow-indigo-950/50 ring-1 ring-white/20 transition-transform duration-200 group-hover:scale-105">
@@ -129,7 +126,7 @@ export default function Sidebar({
                 Career Command Center
               </span>
             </span>
-          </button>
+          </Link>
 
           {/* Close button on mobile */}
           <button
@@ -172,44 +169,47 @@ export default function Sidebar({
           <ul className="space-y-1">
             {navItems.map((item) => {
               const Icon = item.icon;
-              const isActive = activePage === item.label;
+              const to = getPathFromPage(item.label);
 
               return (
                 <li key={item.label}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onNavigate(item.label);
-                      onCloseMobile();
-                    }}
-                    aria-current={isActive ? "page" : undefined}
-                    className={`group relative flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm font-medium transition-all duration-150 ${
-                      isActive
-                        ? "bg-linear-to-r from-indigo-600 to-violet-600 text-white shadow-md shadow-indigo-950/40"
-                        : "text-slate-400 hover:bg-white/5 hover:text-white"
-                    }`}
-                  >
-                    {isActive && (
-                      <span className="absolute inset-y-2 left-0 w-1 rounded-r-full bg-white" />
-                    )}
-
-                    <Icon
-                      size={18}
-                      className={`shrink-0 transition-transform duration-150 ${
+                  <NavLink
+                    to={to}
+                    end={to === "/"}
+                    onClick={onCloseMobile}
+                    className={({ isActive }) =>
+                      `group relative flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm font-medium transition-all duration-150 ${
                         isActive
-                          ? "text-white"
-                          : "text-slate-400 group-hover:scale-105 group-hover:text-indigo-300"
-                      }`}
-                    />
+                          ? "bg-linear-to-r from-indigo-600 to-violet-600 text-white shadow-md shadow-indigo-950/40"
+                          : "text-slate-400 hover:bg-white/5 hover:text-white"
+                      }`
+                    }
+                  >
+                    {({ isActive }) => (
+                      <>
+                        {isActive && (
+                          <span className="absolute inset-y-2 left-0 w-1 rounded-r-full bg-white" />
+                        )}
 
-                    <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                        <Icon
+                          size={18}
+                          className={`shrink-0 transition-transform duration-150 ${
+                            isActive
+                              ? "text-white"
+                              : "text-slate-400 group-hover:scale-105 group-hover:text-indigo-300"
+                          }`}
+                        />
 
-                    {item.badge && (
-                      <span className="rounded-md bg-white/20 px-1.5 py-0.5 text-[10px] font-bold text-white">
-                        {item.badge}
-                      </span>
+                        <span className="min-w-0 flex-1 truncate">{item.label}</span>
+
+                        {item.badge && (
+                          <span className="rounded-md bg-white/20 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                            {item.badge}
+                          </span>
+                        )}
+                      </>
                     )}
-                  </button>
+                  </NavLink>
                 </li>
               );
             })}
