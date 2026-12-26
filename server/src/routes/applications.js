@@ -2,7 +2,7 @@ import express from "express";
 import pool from "../config/db.js";
 import { requireAuth } from "../middleware/auth.js";
 import { asyncHandler } from "../middleware/errorHandler.js";
-import { recordUserActivity } from "../utils/activityLogger.js";
+import { recordUserActivity, toDateKey } from "../utils/activityLogger.js";
 
 const router = express.Router();
 router.use(requireAuth);
@@ -35,7 +35,7 @@ router.post(
     }
 
     const appStatus = VALID_STATUSES.has(status) ? status : "Applied";
-    const appliedDate = date || new Date().toISOString().slice(0, 10);
+    const appliedDate = date || toDateKey();
 
     const [result] = await pool.execute(
       `INSERT INTO applications (user_id, company, role, location, applied_date, status, notes)

@@ -1,4 +1,5 @@
 import jwt from "jsonwebtoken";
+import { getJwtSecret } from "../config/env.js";
 
 /**
  * Verifies the Bearer JWT from the Authorization header and attaches req.user.
@@ -15,8 +16,7 @@ export function requireAuth(req, res, next) {
   }
 
   try {
-    const secret = process.env.JWT_SECRET || "skillpilot_dev_secret_change_in_production";
-    const payload = jwt.verify(token, secret);
+    const payload = jwt.verify(token, getJwtSecret());
     req.user = { id: payload.userId, email: payload.email };
     return next();
   } catch {

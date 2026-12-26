@@ -1,11 +1,18 @@
 import { useState } from "react";
 import { X, Building2, Briefcase, Calendar, MapPin, Plus } from "lucide-react";
 
+function getLocalDateString(date = new Date()) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
 export default function AddApplicationForm({ onAdd, onClose }) {
   const [company, setCompany] = useState("");
   const [role, setRole] = useState("");
   const [location, setLocation] = useState("");
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(() => getLocalDateString());
   const [status, setStatus] = useState("Applied");
 
   function handleSubmit(event) {

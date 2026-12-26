@@ -2,6 +2,7 @@ import bcrypt from "bcryptjs";
 import express from "express";
 import jwt from "jsonwebtoken";
 import pool from "../config/db.js";
+import { getJwtSecret } from "../config/env.js";
 import { requireAuth } from "../middleware/auth.js";
 import { asyncHandler } from "../middleware/errorHandler.js";
 import { recordUserActivity } from "../utils/activityLogger.js";
@@ -35,9 +36,8 @@ function formatUser(row) {
 }
 
 function signToken(user) {
-  const secret = process.env.JWT_SECRET || "skillpilot_dev_secret_change_in_production";
   const expiresIn = process.env.JWT_EXPIRES_IN || "7d";
-  return jwt.sign({ userId: user.id, email: user.email }, secret, { expiresIn });
+  return jwt.sign({ userId: user.id, email: user.email }, getJwtSecret(), { expiresIn });
 }
 
 router.post(

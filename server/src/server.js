@@ -1,7 +1,12 @@
-import dotenv from "dotenv";
+import { validateRequiredEnv } from "./config/env.js";
 import app from "./app.js";
 
-dotenv.config();
+try {
+  validateRequiredEnv();
+} catch (error) {
+  console.error(`[Startup Error] ${error.message}`);
+  process.exit(1);
+}
 
 const PORT = Number(process.env.PORT) || 5000;
 

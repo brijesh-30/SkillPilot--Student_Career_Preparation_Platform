@@ -77,12 +77,11 @@ npm run dev
 
 The API server runs on `http://localhost:5000` (health check: `http://localhost:5000/api/health`).
 
-### 2. Frontend Setup (`SkillPilot/`)
+### 2. Frontend Setup (Repository Root)
 
-In a second terminal, install dependencies and start Vite:
+In a second terminal from the repository root, install dependencies and start Vite:
 
 ```bash
-cd SkillPilot
 npm install
 npm run dev
 ```
