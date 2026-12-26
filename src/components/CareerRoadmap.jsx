@@ -22,6 +22,12 @@ import {
 } from "lucide-react";
 import { recordLearningActivity } from "../utils/learningStreak";
 import { CAREER_TRACKS } from "../utils/careerTracks";
+import { apiRequest } from "../utils/api";
+import {
+  isBackendAuthenticated,
+  refreshActivityAndStreakFromBackend,
+  SYNC_EVENT,
+} from "../utils/sync";
 
 const STORAGE_KEY = "skillpilot-custom-roadmap";
 const PROGRESS_KEY = "skillpilot-roadmap-progress";
@@ -265,6 +271,21 @@ export default function CareerRoadmap({ selectedSearchResult }) {
     publishProgress(roadmap.stages);
   }, [roadmap]);
 
+  // Reload roadmap when MySQL sync completes
+  useEffect(() => {
+    function handleSync() {
+      const synced = loadRoadmap();
+      setRoadmap(synced);
+      setNameDraft(synced.name);
+      if (synced.stages?.[0]?.id) {
+        setExpandedStage(synced.stages[0].id);
+      }
+    }
+
+    window.addEventListener(SYNC_EVENT, handleSync);
+    return () => window.removeEventListener(SYNC_EVENT, handleSync);
+  }, []);
+
   // Navigate to a matching stage or skill selected from global search.
   useEffect(() => {
     if (!selectedSearchResult) return;
@@ -345,40 +366,66 @@ export default function CareerRoadmap({ selectedSearchResult }) {
     });
   }
 
-  function saveStage() {
+  async function saveStage() {
     if (!stageDraft.title?.trim()) return;
+
+    const stageId = editingStage;
+    const payload = {
+      title: stageDraft.title.trim(),
+      subtitle: (stageDraft.subtitle || "").trim(),
+      description: (stageDraft.description || "").trim(),
+      duration: (stageDraft.duration || "").trim(),
+    };
 
     updateStages((previous) =>
       previous.map((stage) =>
-        stage.id === editingStage
-          ? {
-              ...stage,
-              title: stageDraft.title.trim(),
-              subtitle: (stageDraft.subtitle || "").trim(),
-              description: (stageDraft.description || "").trim(),
-              duration: (stageDraft.duration || "").trim(),
-            }
-          : stage,
+        stage.id === stageId ? { ...stage, ...payload } : stage,
       ),
     );
-
     setEditingStage(null);
+
+    if (isBackendAuthenticated() && Number.isInteger(Number(stageId))) {
+      try {
+        await apiRequest(`/api/roadmap/stages/${stageId}`, {
+          method: "PATCH",
+          body: JSON.stringify(payload),
+        });
+      } catch (error) {
+        console.error("Failed to update stage in MySQL:", error);
+      }
+    }
   }
 
-  function addStage() {
+  async function addStage() {
     const title = newStageTitle.trim();
     if (!title) return;
 
-    const id = `stage-${makeId()}`;
+    const stagePayload = {
+      title,
+      subtitle: "Your next learning milestone",
+      description: "Customize this stage to fit your career goals.",
+      duration: "Set your own pace",
+    };
+
+    let id = `stage-${makeId()}`;
+    if (isBackendAuthenticated()) {
+      try {
+        const created = await apiRequest("/api/roadmap/stages", {
+          method: "POST",
+          body: JSON.stringify(stagePayload),
+        });
+        id = created.id;
+        await refreshActivityAndStreakFromBackend();
+      } catch (error) {
+        console.error("Failed to create stage in MySQL:", error);
+      }
+    }
 
     updateStages((previous) => [
       ...previous,
       {
         id,
-        title,
-        subtitle: "Your next learning milestone",
-        description: "Customize this stage to fit your career goals.",
-        duration: "Set your own pace",
+        ...stagePayload,
         skills: [],
       },
     ]);
@@ -388,7 +435,7 @@ export default function CareerRoadmap({ selectedSearchResult }) {
     setAddingStage(false);
   }
 
-  function deleteStage(stageId) {
+  async function deleteStage(stageId) {
     const stage = stages.find((item) => item.id === stageId);
     if (!stage) return;
 
@@ -408,11 +455,33 @@ export default function CareerRoadmap({ selectedSearchResult }) {
     if (stage.skills?.some((skill) => skill.id === highlightedSkillId)) {
       setHighlightedSkillId(null);
     }
+
+    if (isBackendAuthenticated() && Number.isInteger(Number(stageId))) {
+      try {
+        await apiRequest(`/api/roadmap/stages/${stageId}`, { method: "DELETE" });
+      } catch (error) {
+        console.error("Failed to delete stage in MySQL:", error);
+      }
+    }
   }
 
-  function addSkill(stageId) {
+  async function addSkill(stageId) {
     const name = newSkill.trim();
     if (!name) return;
+
+    let skillId = `skill-${makeId()}`;
+    if (isBackendAuthenticated() && Number.isInteger(Number(stageId))) {
+      try {
+        const created = await apiRequest(`/api/roadmap/stages/${stageId}/skills`, {
+          method: "POST",
+          body: JSON.stringify({ name }),
+        });
+        skillId = created.id;
+        await refreshActivityAndStreakFromBackend();
+      } catch (error) {
+        console.error("Failed to add skill in MySQL:", error);
+      }
+    }
 
     updateStages((previous) =>
       previous.map((stage) =>
@@ -422,7 +491,7 @@ export default function CareerRoadmap({ selectedSearchResult }) {
               skills: [
                 ...(stage.skills || []),
                 {
-                  id: `skill-${makeId()}`,
+                  id: skillId,
                   name,
                   completed: false,
                 },
@@ -436,7 +505,7 @@ export default function CareerRoadmap({ selectedSearchResult }) {
     setAddingSkillTo(null);
   }
 
-  function saveSkill(stageId, skillId) {
+  async function saveSkill(stageId, skillId) {
     const name = skillDraft.trim();
     if (!name) return;
 
@@ -455,9 +524,20 @@ export default function CareerRoadmap({ selectedSearchResult }) {
 
     setEditingSkill(null);
     setSkillDraft("");
+
+    if (isBackendAuthenticated() && Number.isInteger(Number(skillId))) {
+      try {
+        await apiRequest(`/api/roadmap/skills/${skillId}`, {
+          method: "PATCH",
+          body: JSON.stringify({ name }),
+        });
+      } catch (error) {
+        console.error("Failed to rename skill in MySQL:", error);
+      }
+    }
   }
 
-  function deleteSkill(stageId, skillId) {
+  async function deleteSkill(stageId, skillId) {
     updateStages((previous) =>
       previous.map((stage) =>
         stage.id === stageId
@@ -472,9 +552,17 @@ export default function CareerRoadmap({ selectedSearchResult }) {
     if (highlightedSkillId === skillId) {
       setHighlightedSkillId(null);
     }
+
+    if (isBackendAuthenticated() && Number.isInteger(Number(skillId))) {
+      try {
+        await apiRequest(`/api/roadmap/skills/${skillId}`, { method: "DELETE" });
+      } catch (error) {
+        console.error("Failed to delete skill in MySQL:", error);
+      }
+    }
   }
 
-  function toggleSkill(stageId, skillId) {
+  async function toggleSkill(stageId, skillId) {
     const skill = stages
       .find((stage) => stage.id === stageId)
       ?.skills.find((item) => item.id === skillId);
@@ -497,6 +585,19 @@ export default function CareerRoadmap({ selectedSearchResult }) {
           : stage,
       ),
     );
+
+    if (isBackendAuthenticated() && Number.isInteger(Number(skillId))) {
+      try {
+        await apiRequest(`/api/roadmap/skills/${skillId}`, {
+          method: "PATCH",
+          body: JSON.stringify({ completed: completing }),
+        });
+        await refreshActivityAndStreakFromBackend();
+        return;
+      } catch (error) {
+        console.error("Failed to toggle skill in MySQL:", error);
+      }
+    }
 
     if (completing) recordLearningActivity();
   }
@@ -521,7 +622,7 @@ export default function CareerRoadmap({ selectedSearchResult }) {
     return "Up next";
   }
 
-  function loadTrack(trackId) {
+  async function loadTrack(trackId) {
     const track = CAREER_TRACKS.find((t) => t.id === trackId);
     if (!track) return;
 
@@ -533,17 +634,31 @@ export default function CareerRoadmap({ selectedSearchResult }) {
       return;
     }
 
+    let nextStages = track.stages;
+    if (isBackendAuthenticated()) {
+      try {
+        const res = await apiRequest("/api/roadmap/load-track", {
+          method: "POST",
+          body: JSON.stringify({ trackName: track.name, stages: track.stages }),
+        });
+        nextStages = res.stages || track.stages;
+        await refreshActivityAndStreakFromBackend();
+      } catch (error) {
+        console.error("Failed to load track in MySQL:", error);
+      }
+    }
+
     setRoadmap({
       name: `${track.name} Roadmap`,
-      stages: track.stages,
+      stages: nextStages,
     });
 
-    setExpandedStage(track.stages[0]?.id || null);
+    setExpandedStage(nextStages[0]?.id || null);
     setHighlightedSkillId(null);
     setNameDraft(`${track.name} Roadmap`);
   }
 
-  function resetRoadmap() {
+  async function resetRoadmap() {
     if (
       !window.confirm(
         "Replace your custom roadmap with the default Frontend Developer roadmap? Your custom changes will be lost.",
@@ -552,12 +667,26 @@ export default function CareerRoadmap({ selectedSearchResult }) {
       return;
     }
 
+    let nextStages = defaultStages;
+    if (isBackendAuthenticated()) {
+      try {
+        const res = await apiRequest("/api/roadmap/load-track", {
+          method: "POST",
+          body: JSON.stringify({ trackName: "Default Frontend", stages: defaultStages }),
+        });
+        nextStages = res.stages || defaultStages;
+        await refreshActivityAndStreakFromBackend();
+      } catch (error) {
+        console.error("Failed to reset roadmap in MySQL:", error);
+      }
+    }
+
     setRoadmap({
       name: "My Career Roadmap",
-      stages: defaultStages,
+      stages: nextStages,
     });
 
-    setExpandedStage("stage-1");
+    setExpandedStage(nextStages[0]?.id || "stage-1");
     setHighlightedSkillId(null);
     setNameDraft("My Career Roadmap");
   }

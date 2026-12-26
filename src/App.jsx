@@ -26,6 +26,13 @@ import {
 } from "lucide-react";
 
 import { getRecentActivities } from "./utils/recentActivity";
+import { apiRequest } from "./utils/api";
+import {
+  hydrateFromBackend,
+  isBackendAuthenticated,
+  refreshActivityAndStreakFromBackend,
+  SYNC_EVENT,
+} from "./utils/sync";
 
 const STORAGE_KEY = "skillpilot-applications";
 
@@ -207,6 +214,28 @@ export default function App() {
     }
   }, [applications]);
 
+  // Hydrate MySQL data on startup when JWT exists & listen for sync events
+  useEffect(() => {
+    if (isBackendAuthenticated()) {
+      hydrateFromBackend().catch((error) => {
+        console.error("Initial backend sync failed:", error);
+      });
+    }
+
+    function handleSync() {
+      try {
+        const saved = localStorage.getItem(STORAGE_KEY);
+        setApplications(saved ? JSON.parse(saved) : []);
+      } catch (error) {
+        console.error("Unable to reload synced applications:", error);
+      }
+      setSearchResults(getSkillPilotSearchResults());
+    }
+
+    window.addEventListener(SYNC_EVENT, handleSync);
+    return () => window.removeEventListener(SYNC_EVENT, handleSync);
+  }, []);
+
   // Refresh search results when activities or local storage change
   useEffect(() => {
     function refreshSearchResults() {
@@ -233,25 +262,63 @@ export default function App() {
     setActivePage(result.page);
   }
 
-  function handleStatusChange(id, newStatus) {
+  async function handleStatusChange(id, newStatus) {
     setApplications((currentApplications) =>
       currentApplications.map((app, index) => {
         const appId = app.id || `app-${index}`;
         return appId === id ? { ...app, status: newStatus } : app;
       }),
     );
+
+    if (isBackendAuthenticated() && Number.isInteger(Number(id))) {
+      try {
+        await apiRequest(`/api/applications/${id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ status: newStatus }),
+        });
+        await refreshActivityAndStreakFromBackend();
+      } catch (error) {
+        console.error("Failed to update application status in MySQL:", error);
+      }
+    }
   }
 
-  function handleDelete(id) {
+  async function handleDelete(id) {
     setApplications((currentApplications) =>
       currentApplications.filter((app, index) => {
         const appId = app.id || `app-${index}`;
         return appId !== id;
       }),
     );
+
+    if (isBackendAuthenticated() && Number.isInteger(Number(id))) {
+      try {
+        await apiRequest(`/api/applications/${id}`, { method: "DELETE" });
+      } catch (error) {
+        console.error("Failed to delete application in MySQL:", error);
+      }
+    }
   }
 
-  function handleAddApplication(newApplication) {
+  async function handleAddApplication(newApplication) {
+    if (isBackendAuthenticated()) {
+      try {
+        const created = await apiRequest("/api/applications", {
+          method: "POST",
+          body: JSON.stringify(newApplication),
+        });
+        setApplications((currentApplications) => [
+          created,
+          ...currentApplications,
+        ]);
+        setIsFormOpen(false);
+        await refreshActivityAndStreakFromBackend();
+        return;
+      } catch (error) {
+        console.error("Failed to save application to MySQL:", error);
+      }
+    }
+
     setApplications((currentApplications) => [
       newApplication,
       ...currentApplications,

@@ -1,93 +1,110 @@
-import { getUserProfile, saveUserProfile } from "./careerTracks";
+import { apiRequest, getAuthToken, setAuthToken } from "./api";
+import { saveUserProfile } from "./careerTracks";
 import { recordActivity } from "./recentActivity";
+import { hydrateFromBackend } from "./sync";
 
 const AUTH_KEY = "skillpilot-auth-session";
 export const AUTH_EVENT = "skillpilot-auth-changed";
 
-const defaultAuth = {
-  isLoggedIn: true,
-  email: "brijesh.sevra@skillpilot.dev",
-  loginTime: new Date().toISOString(),
+const guestAuth = {
+  isLoggedIn: false,
+  email: "",
+  loginTime: null,
 };
 
 export function getAuthStatus() {
   try {
+    const token = getAuthToken();
     const saved = localStorage.getItem(AUTH_KEY);
-    if (saved) {
+    if (saved && token) {
       const parsed = JSON.parse(saved);
-      if (parsed && typeof parsed === "object" && typeof parsed.isLoggedIn === "boolean") {
-        return parsed;
+      if (parsed && typeof parsed === "object") {
+        return { ...parsed, isLoggedIn: true };
       }
     }
   } catch (e) {
     console.error("Unable to read auth status:", e);
   }
-  return defaultAuth;
+  return guestAuth;
 }
 
 export function saveAuthStatus(status) {
   try {
-    const current = getAuthStatus();
-    const updated = { ...current, ...status };
+    const updated = { ...guestAuth, ...status };
     localStorage.setItem(AUTH_KEY, JSON.stringify(updated));
     window.dispatchEvent(new CustomEvent(AUTH_EVENT, { detail: updated }));
     return updated;
   } catch (e) {
     console.error("Unable to save auth status:", e);
-    return defaultAuth;
+    return guestAuth;
   }
 }
 
-export function loginUser({ name, email, college, targetRole }) {
-  const currentProfile = getUserProfile();
-  const userName = name?.trim() || currentProfile.name || "Tech Student";
-  const userCollege = college?.trim() || currentProfile.college || "Computer Science";
-  const userRole = targetRole?.trim() || currentProfile.targetRole || "Software Engineer";
-  const userEmail = email?.trim() || "student@skillpilot.dev";
-
-  const initials = userName
-    .split(" ")
-    .map((part) => part[0])
-    .join("")
-    .toUpperCase()
-    .slice(0, 2) || "TS";
-
-  saveUserProfile({
-    name: userName,
-    college: userCollege,
-    targetRole: userRole,
-    initials,
-  });
-
-  const session = {
+async function applyAuthenticatedSession({ token, user }, seedDefaultTrackIfEmpty = false) {
+  setAuthToken(token);
+  if (user) {
+    saveUserProfile(user);
+  }
+  const session = saveAuthStatus({
     isLoggedIn: true,
-    email: userEmail,
+    email: user?.email || "",
     loginTime: new Date().toISOString(),
+  });
+  await hydrateFromBackend({ seedDefaultTrackIfEmpty });
+  return session;
+}
+
+export async function loginWithBackend({ email, password }) {
+  const data = await apiRequest("/api/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ email, password }),
+  });
+  return applyAuthenticatedSession(data, false);
+}
+
+export async function registerWithBackend({
+  name,
+  email,
+  password,
+  college,
+  targetRole,
+}) {
+  const data = await apiRequest("/api/auth/register", {
+    method: "POST",
+    body: JSON.stringify({
+      name,
+      email,
+      password,
+      college,
+      targetRole,
+      targetGoal: "Frontend Developer",
+    }),
+  });
+  return applyAuthenticatedSession(data, true);
+}
+
+export async function demoLoginWithBackend() {
+  const demoCredentials = {
+    name: "Brijesh Sevra",
+    email: "brijesh.sevra@skillpilot.dev",
+    password: "password123",
+    college: "Computer Science Student",
+    targetRole: "Frontend Engineer",
   };
 
-  saveAuthStatus(session);
-  recordActivity(`Logged in as ${userName}`, "task");
-  return session;
+  try {
+    return await loginWithBackend({
+      email: demoCredentials.email,
+      password: demoCredentials.password,
+    });
+  } catch {
+    return registerWithBackend(demoCredentials);
+  }
 }
 
 export function logoutUser() {
-  const session = {
-    isLoggedIn: false,
-    email: "",
-    loginTime: null,
-  };
-
-  saveAuthStatus(session);
+  setAuthToken("");
+  const session = saveAuthStatus(guestAuth);
   recordActivity("Logged out of session", "task");
   return session;
 }
-
-export function demoLogin() {
-  return loginUser({
-    name: "Brijesh Sevra",
-    email: "brijesh.sevra@skillpilot.dev",
-    college: "Computer Science Student",
-    targetRole: "Frontend Engineer",
-  });
-}
-

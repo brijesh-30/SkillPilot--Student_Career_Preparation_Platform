@@ -23,6 +23,12 @@ import {
   CircleAlert,
 } from "lucide-react";
 import { recordActivity } from "../utils/recentActivity";
+import { apiRequest } from "../utils/api";
+import {
+  isBackendAuthenticated,
+  refreshActivityAndStreakFromBackend,
+  SYNC_EVENT,
+} from "../utils/sync";
 
 const STORAGE_KEY = "skillpilot-interview-progress";
 
@@ -338,6 +344,14 @@ export default function InterviewPractice() {
     }
   }, [progress]);
 
+  useEffect(() => {
+    function handleSync() {
+      setProgress(loadProgress());
+    }
+    window.addEventListener(SYNC_EVENT, handleSync);
+    return () => window.removeEventListener(SYNC_EVENT, handleSync);
+  }, []);
+
   const categoryQuestions = questions.filter(
     (question) => question.category === activeCategory,
   );
@@ -395,7 +409,7 @@ export default function InterviewPractice() {
     );
   }
 
-  function rateQuestion(questionId, rating) {
+  async function rateQuestion(questionId, rating) {
     const isCompleted = rating === "mastered" || rating === "review";
     setProgress((prev) => ({
       ...prev,
@@ -405,10 +419,22 @@ export default function InterviewPractice() {
       },
     }));
 
-    recordActivity(
-      `Marked question as ${rating}: ${currentQuestion.question}`,
-      "interview",
-    );
+    if (isBackendAuthenticated()) {
+      try {
+        await apiRequest(`/api/interviews/progress/${questionId}`, {
+          method: "PUT",
+          body: JSON.stringify({ rating }),
+        });
+        await refreshActivityAndStreakFromBackend();
+      } catch (error) {
+        console.error("Failed to save interview rating in MySQL:", error);
+      }
+    } else {
+      recordActivity(
+        `Marked question as ${rating}: ${currentQuestion.question}`,
+        "interview",
+      );
+    }
 
     if (currentIndex < categoryQuestions.length - 1) {
       setCurrentIndex((index) => index + 1);
@@ -418,7 +444,7 @@ export default function InterviewPractice() {
     }
   }
 
-  function resetProgress() {
+  async function resetProgress() {
     if (
       window.confirm(
         "Reset all interview practice progress? This cannot be undone.",
@@ -429,6 +455,14 @@ export default function InterviewPractice() {
       setRevealedHints([]);
       setRevealedAnswers([]);
       resetTimer();
+
+      if (isBackendAuthenticated()) {
+        try {
+          await apiRequest("/api/interviews/progress", { method: "DELETE" });
+        } catch (error) {
+          console.error("Failed to reset interview progress in MySQL:", error);
+        }
+      }
     }
   }
 

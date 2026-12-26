@@ -13,6 +13,11 @@ import {
   Plus,
 } from "lucide-react";
 import { recordActivity } from "../utils/recentActivity";
+import { apiRequest } from "../utils/api";
+import {
+  isBackendAuthenticated,
+  refreshActivityAndStreakFromBackend,
+} from "../utils/sync";
 
 const SKILLS = [
   { name: "HTML", aliases: ["html", "html5"] },
@@ -161,6 +166,21 @@ export default function JobAnalyzer() {
 
     setError("");
     setResult(analysis);
+
+    if (isBackendAuthenticated()) {
+      apiRequest("/api/job-analyses", {
+        method: "POST",
+        body: JSON.stringify({
+          company,
+          role,
+          matchScore: analysis.score,
+          matchedSkills: analysis.matched,
+          missingSkills: analysis.missing,
+        }),
+      })
+        .then(() => refreshActivityAndStreakFromBackend())
+        .catch((err) => console.error("Failed to save job analysis in MySQL:", err));
+    }
   }
 
   function handleReset() {
@@ -172,7 +192,7 @@ export default function JobAnalyzer() {
     setError("");
   }
 
-  function addSkillToRoadmap(skillName) {
+  async function addSkillToRoadmap(skillName) {
     try {
       const saved = localStorage.getItem("skillpilot-custom-roadmap");
       if (saved) {
@@ -181,8 +201,23 @@ export default function JobAnalyzer() {
           const targetStage = parsed.stages[parsed.stages.length - 1];
           targetStage.skills = targetStage.skills || [];
           if (!targetStage.skills.some((s) => s.name === skillName)) {
+            let newSkillId = `skill-${Date.now()}`;
+            if (isBackendAuthenticated() && Number.isInteger(Number(targetStage.id))) {
+              const created = await apiRequest(
+                `/api/roadmap/stages/${targetStage.id}/skills`,
+                {
+                  method: "POST",
+                  body: JSON.stringify({ name: skillName }),
+                },
+              );
+              newSkillId = created.id;
+              await refreshActivityAndStreakFromBackend();
+            } else {
+              recordActivity(`Added ${skillName} to roadmap from Job Analyzer`, "skill");
+            }
+
             targetStage.skills.push({
-              id: `skill-${Date.now()}`,
+              id: newSkillId,
               name: skillName,
               completed: false,
             });
@@ -193,7 +228,6 @@ export default function JobAnalyzer() {
             window.dispatchEvent(
               new CustomEvent("skillpilot-progress-updated"),
             );
-            recordActivity(`Added ${skillName} to roadmap from Job Analyzer`, "skill");
           }
         }
       }
@@ -203,21 +237,37 @@ export default function JobAnalyzer() {
     }
   }
 
-  function addSkillToDailyTask(skillName) {
+  async function addSkillToDailyTask(skillName) {
     try {
-      const savedTasks = localStorage.getItem("skillpilot-daily-tasks");
-      const tasks = savedTasks ? JSON.parse(savedTasks) : [];
-      const newTask = {
-        id: `daily-${Date.now()}`,
+      const taskPayload = {
         title: `Learn ${skillName} fundamentals & build mini-demo`,
         category: "Learning",
         duration: 45,
         due: "Today",
-        completed: false,
       };
-      tasks.push(newTask);
-      localStorage.setItem("skillpilot-daily-tasks", JSON.stringify(tasks));
-      recordActivity(`Added task: ${newTask.title}`, "task");
+
+      const savedTasks = localStorage.getItem("skillpilot-daily-tasks");
+      const tasks = savedTasks ? JSON.parse(savedTasks) : [];
+
+      if (isBackendAuthenticated()) {
+        const created = await apiRequest("/api/tasks", {
+          method: "POST",
+          body: JSON.stringify(taskPayload),
+        });
+        tasks.unshift(created);
+        localStorage.setItem("skillpilot-daily-tasks", JSON.stringify(tasks));
+        await refreshActivityAndStreakFromBackend();
+      } else {
+        const newTask = {
+          id: `daily-${Date.now()}`,
+          ...taskPayload,
+          completed: false,
+        };
+        tasks.push(newTask);
+        localStorage.setItem("skillpilot-daily-tasks", JSON.stringify(tasks));
+        recordActivity(`Added task: ${newTask.title}`, "task");
+      }
+
       setAddedSkills((prev) => ({ ...prev, [`task-${skillName}`]: true }));
     } catch (e) {
       console.error(e);

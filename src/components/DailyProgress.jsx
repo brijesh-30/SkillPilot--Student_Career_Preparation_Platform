@@ -13,6 +13,12 @@ import {
 } from "lucide-react";
 import { recordActivity } from "../utils/recentActivity";
 import { recordLearningActivity } from "../utils/learningStreak";
+import { apiRequest } from "../utils/api";
+import {
+  isBackendAuthenticated,
+  refreshActivityAndStreakFromBackend,
+  SYNC_EVENT,
+} from "../utils/sync";
 
 const STORAGE_KEY = "skillpilot-daily-tasks";
 
@@ -80,7 +86,9 @@ function loadTasks() {
     const saved = localStorage.getItem(STORAGE_KEY);
     if (saved !== null) {
       const parsed = JSON.parse(saved);
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      if (Array.isArray(parsed) && (parsed.length > 0 || isBackendAuthenticated())) {
+        return parsed;
+      }
     }
   } catch (error) {
     console.error("Unable to load daily tasks:", error);
@@ -112,17 +120,44 @@ export default function DailyProgress() {
     }
   }, [tasks]);
 
-  function handleQuickAdd(e) {
+  useEffect(() => {
+    function handleSync() {
+      setTasks(loadTasks());
+    }
+    window.addEventListener(SYNC_EVENT, handleSync);
+    return () => window.removeEventListener(SYNC_EVENT, handleSync);
+  }, []);
+
+  async function handleQuickAdd(e) {
     e.preventDefault();
     const title = quickTitle.trim();
     if (!title) return;
 
-    const newTask = {
-      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    const payload = {
       title,
       category: quickCategory,
       duration: 45,
       due: selectedDay,
+    };
+
+    if (isBackendAuthenticated()) {
+      try {
+        const created = await apiRequest("/api/tasks", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+        setTasks((prev) => [created, ...prev]);
+        setQuickTitle("");
+        await refreshActivityAndStreakFromBackend();
+        return;
+      } catch (error) {
+        console.error("Failed to create task in MySQL:", error);
+      }
+    }
+
+    const newTask = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      ...payload,
       completed: false,
     };
 
@@ -165,7 +200,7 @@ export default function DailyProgress() {
     setShowForm(true);
   }
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault();
     const title = form.title.trim();
     const duration = Number(form.duration);
@@ -173,9 +208,10 @@ export default function DailyProgress() {
     if (!title || !Number.isFinite(duration) || duration < 1) return;
 
     if (editingId !== null) {
+      const targetId = editingId;
       setTasks((previous) =>
         previous.map((task) =>
-          task.id === editingId
+          task.id === targetId
             ? {
                 ...task,
                 title,
@@ -186,7 +222,41 @@ export default function DailyProgress() {
             : task,
         ),
       );
-      recordActivity(`Updated task: ${title}`, "task");
+
+      if (isBackendAuthenticated() && Number.isInteger(Number(targetId))) {
+        try {
+          await apiRequest(`/api/tasks/${targetId}`, {
+            method: "PATCH",
+            body: JSON.stringify({
+              title,
+              category: form.category,
+              duration,
+              due: form.due,
+            }),
+          });
+          await refreshActivityAndStreakFromBackend();
+        } catch (error) {
+          console.error("Failed to update task in MySQL:", error);
+        }
+      } else {
+        recordActivity(`Updated task: ${title}`, "task");
+      }
+    } else if (isBackendAuthenticated()) {
+      try {
+        const created = await apiRequest("/api/tasks", {
+          method: "POST",
+          body: JSON.stringify({
+            title,
+            category: form.category,
+            duration,
+            due: form.due,
+          }),
+        });
+        setTasks((previous) => [created, ...previous]);
+        await refreshActivityAndStreakFromBackend();
+      } catch (error) {
+        console.error("Failed to create task in MySQL:", error);
+      }
     } else {
       const newTask = {
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -207,7 +277,7 @@ export default function DailyProgress() {
     setForm(emptyForm);
   }
 
-  function toggleTask(task) {
+  async function toggleTask(task) {
     const willComplete = !task.completed;
 
     setTasks((previous) =>
@@ -215,6 +285,19 @@ export default function DailyProgress() {
         item.id === task.id ? { ...item, completed: willComplete } : item,
       ),
     );
+
+    if (isBackendAuthenticated() && Number.isInteger(Number(task.id))) {
+      try {
+        await apiRequest(`/api/tasks/${task.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ completed: willComplete }),
+        });
+        await refreshActivityAndStreakFromBackend();
+        return;
+      } catch (error) {
+        console.error("Failed to toggle task in MySQL:", error);
+      }
+    }
 
     recordActivity(
       `${willComplete ? "Completed" : "Reopened"} task: ${task.title}`,
@@ -226,8 +309,18 @@ export default function DailyProgress() {
     }
   }
 
-  function deleteTask(task) {
+  async function deleteTask(task) {
     setTasks((previous) => previous.filter((item) => item.id !== task.id));
+
+    if (isBackendAuthenticated() && Number.isInteger(Number(task.id))) {
+      try {
+        await apiRequest(`/api/tasks/${task.id}`, { method: "DELETE" });
+        return;
+      } catch (error) {
+        console.error("Failed to delete task in MySQL:", error);
+      }
+    }
+
     recordActivity(`Deleted task: ${task.title}`, "task");
   }
 

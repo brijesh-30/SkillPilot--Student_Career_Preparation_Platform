@@ -76,12 +76,14 @@ export default function StatsCards({ onNavigate }) {
     window.addEventListener("skillpilot-streak-updated", loadAllStats);
     window.addEventListener("skillpilot-progress-updated", loadAllStats);
     window.addEventListener("skillpilot-activity-updated", loadAllStats);
+    window.addEventListener("skillpilot-data-synced", loadAllStats);
     window.addEventListener("storage", loadAllStats);
 
     return () => {
       window.removeEventListener("skillpilot-streak-updated", loadAllStats);
       window.removeEventListener("skillpilot-progress-updated", loadAllStats);
       window.removeEventListener("skillpilot-activity-updated", loadAllStats);
+      window.removeEventListener("skillpilot-data-synced", loadAllStats);
       window.removeEventListener("storage", loadAllStats);
     };
   }, []);

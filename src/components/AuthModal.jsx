@@ -15,12 +15,17 @@ import {
   Briefcase,
   ArrowRight,
 } from "lucide-react";
-import { loginUser, demoLogin } from "../utils/auth";
+import {
+  demoLoginWithBackend,
+  loginWithBackend,
+  registerWithBackend,
+} from "../utils/auth";
 import { getUserProfile } from "../utils/careerTracks";
 
 export default function AuthModal({ isOpen, onClose }) {
   const [tab, setTab] = useState("login"); // 'login' | 'register'
   const [showPassword, setShowPassword] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
 
@@ -64,62 +69,75 @@ export default function AuthModal({ isOpen, onClose }) {
 
   if (!isOpen) return null;
 
-  function handleLoginSubmit(e) {
+  async function handleLoginSubmit(e) {
     e.preventDefault();
     setErrorMsg("");
 
-    if (!loginEmail.trim()) {
-      setErrorMsg("Please enter your email address.");
+    if (!loginEmail.trim() || !loginPassword) {
+      setErrorMsg("Please enter your email and password.");
       return;
     }
 
-    const profile = getUserProfile();
-    loginUser({
-      name: profile.name || "Brijesh Sevra",
-      email: loginEmail.trim(),
-      college: profile.college,
-      targetRole: profile.targetRole,
-    });
-
-    setSuccessMsg("Signed in successfully!");
-    setTimeout(() => {
-      onClose();
-    }, 600);
+    setIsSubmitting(true);
+    try {
+      await loginWithBackend({
+        email: loginEmail.trim(),
+        password: loginPassword,
+      });
+      setSuccessMsg("Signed in and synced with MySQL!");
+      setTimeout(() => {
+        onClose();
+      }, 600);
+    } catch (error) {
+      setErrorMsg(error.message || "Unable to sign in.");
+    } finally {
+      setIsSubmitting(false);
+    }
   }
 
-  function handleRegisterSubmit(e) {
+  async function handleRegisterSubmit(e) {
     e.preventDefault();
     setErrorMsg("");
 
-    if (!regName.trim()) {
-      setErrorMsg("Please enter your full name.");
-      return;
-    }
-    if (!regEmail.trim()) {
-      setErrorMsg("Please enter your email address.");
+    if (!regName.trim() || !regEmail.trim() || !regPassword) {
+      setErrorMsg("Name, email, and password are required.");
       return;
     }
 
-    loginUser({
-      name: regName.trim(),
-      email: regEmail.trim(),
-      college: regCollege.trim() || "Tech Student",
-      targetRole: regRole.trim() || "Software Engineer",
-    });
-
-    setSuccessMsg("Account created and signed in!");
-    setTimeout(() => {
-      onClose();
-    }, 600);
+    setIsSubmitting(true);
+    try {
+      await registerWithBackend({
+        name: regName.trim(),
+        email: regEmail.trim(),
+        password: regPassword,
+        college: regCollege.trim() || "Tech Student",
+        targetRole: regRole.trim() || "Software Engineer",
+      });
+      setSuccessMsg("Account created in MySQL and signed in!");
+      setTimeout(() => {
+        onClose();
+      }, 600);
+    } catch (error) {
+      setErrorMsg(error.message || "Unable to create account.");
+    } finally {
+      setIsSubmitting(false);
+    }
   }
 
-  function handleDemoLogin() {
+  async function handleDemoLogin() {
     setErrorMsg("");
-    demoLogin();
-    setSuccessMsg("Logged in with Demo Student profile!");
-    setTimeout(() => {
-      onClose();
-    }, 600);
+    setIsSubmitting(true);
+    try {
+      await demoLoginWithBackend();
+      setSuccessMsg("Logged in & synced Demo Student profile!");
+      setTimeout(() => {
+        onClose();
+      }, 600);
+    } catch (error) {
+      setErrorMsg(error.message || "Demo login failed. Is the backend running?");
+    } finally {
+      setIsSubmitting(false);
+    }
   }
 
   return (
@@ -214,8 +232,9 @@ export default function AuthModal({ isOpen, onClose }) {
         <div className="px-6 pt-3">
           <button
             type="button"
+            disabled={isSubmitting}
             onClick={handleDemoLogin}
-            className="group flex w-full items-center justify-between rounded-xl border border-dashed border-indigo-300/80 bg-indigo-50/60 p-3 text-left transition hover:border-indigo-400 hover:bg-indigo-50 dark:border-indigo-700/60 dark:bg-indigo-950/30 dark:hover:bg-indigo-950/50"
+            className="group flex w-full items-center justify-between rounded-xl border border-dashed border-indigo-300/80 bg-indigo-50/60 p-3 text-left transition hover:border-indigo-400 hover:bg-indigo-50 disabled:opacity-60 dark:border-indigo-700/60 dark:bg-indigo-950/30 dark:hover:bg-indigo-950/50"
           >
             <div className="flex items-center gap-2.5">
               <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-indigo-600 text-white shadow-xs">
@@ -309,10 +328,11 @@ export default function AuthModal({ isOpen, onClose }) {
               {/* Submit */}
               <button
                 type="submit"
-                className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl bg-linear-to-r from-indigo-600 to-violet-600 py-2.5 text-xs font-bold text-white shadow-md shadow-indigo-950/20 transition hover:from-indigo-500 hover:to-violet-500 active:scale-[0.99]"
+                disabled={isSubmitting}
+                className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl bg-linear-to-r from-indigo-600 to-violet-600 py-2.5 text-xs font-bold text-white shadow-md shadow-indigo-950/20 transition hover:from-indigo-500 hover:to-violet-500 disabled:opacity-60 active:scale-[0.99]"
               >
                 <LogIn size={15} />
-                Sign In to SkillPilot
+                {isSubmitting ? "Signing In..." : "Sign In to SkillPilot"}
               </button>
             </form>
           ) : (
@@ -435,10 +455,11 @@ export default function AuthModal({ isOpen, onClose }) {
               {/* Submit */}
               <button
                 type="submit"
-                className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl bg-linear-to-r from-indigo-600 to-violet-600 py-2.5 text-xs font-bold text-white shadow-md shadow-indigo-950/20 transition hover:from-indigo-500 hover:to-violet-500 active:scale-[0.99]"
+                disabled={isSubmitting}
+                className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl bg-linear-to-r from-indigo-600 to-violet-600 py-2.5 text-xs font-bold text-white shadow-md shadow-indigo-950/20 transition hover:from-indigo-500 hover:to-violet-500 disabled:opacity-60 active:scale-[0.99]"
               >
                 <UserPlus size={15} />
-                Create Account & Start Learning
+                {isSubmitting ? "Creating Account..." : "Create Account & Start Learning"}
               </button>
             </form>
           )}

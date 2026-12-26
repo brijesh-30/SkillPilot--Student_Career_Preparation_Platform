@@ -180,12 +180,14 @@ export default function Analytics() {
     window.addEventListener("storage", refresh);
     window.addEventListener("skillpilot-progress-updated", refresh);
     window.addEventListener("skillpilot-activity-updated", refresh);
+    window.addEventListener("skillpilot-data-synced", refresh);
     window.addEventListener("focus", refresh);
 
     return () => {
       window.removeEventListener("storage", refresh);
       window.removeEventListener("skillpilot-progress-updated", refresh);
       window.removeEventListener("skillpilot-activity-updated", refresh);
+      window.removeEventListener("skillpilot-data-synced", refresh);
       window.removeEventListener("focus", refresh);
     };
   }, []);

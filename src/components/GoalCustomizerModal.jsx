@@ -16,6 +16,11 @@ import {
   calculateDaysRemaining,
 } from "../utils/careerTracks";
 import { recordActivity } from "../utils/recentActivity";
+import { apiRequest } from "../utils/api";
+import {
+  isBackendAuthenticated,
+  refreshActivityAndStreakFromBackend,
+} from "../utils/sync";
 
 export default function GoalCustomizerModal({ isOpen, onClose }) {
   const currentProfile = getUserProfile();
@@ -37,7 +42,7 @@ export default function GoalCustomizerModal({ isOpen, onClose }) {
   const daysLeft = calculateDaysRemaining(targetDate);
   const selectedTrack = CAREER_TRACKS.find((t) => t.id === selectedTrackId);
 
-  function handleSave(event) {
+  async function handleSave(event) {
     event.preventDefault();
 
     const trackName = selectedTrack ? selectedTrack.name : "Custom Goal";
@@ -48,17 +53,54 @@ export default function GoalCustomizerModal({ isOpen, onClose }) {
       .toUpperCase()
       .slice(0, 2) || "TS";
 
-    // 1. Update Profile
-    saveUserProfile({
+    const profileUpdate = {
       name: name.trim() || "Student",
       college: college.trim() || "Tech Student",
       targetGoal: trackName,
       targetRole: targetRole.trim() || trackName,
       targetDate,
       initials,
-    });
+    };
 
-    // 2. If loadTrackRoadmap is enabled, replace or load the track's curated stages into custom roadmap!
+    if (isBackendAuthenticated()) {
+      try {
+        const profileRes = await apiRequest("/api/auth/profile", {
+          method: "PUT",
+          body: JSON.stringify(profileUpdate),
+        });
+        saveUserProfile(profileRes?.user || profileUpdate);
+
+        if (loadTrackRoadmap && selectedTrack) {
+          const roadmapRes = await apiRequest("/api/roadmap/load-track", {
+            method: "POST",
+            body: JSON.stringify({
+              trackName: selectedTrack.name,
+              stages: selectedTrack.stages,
+            }),
+          });
+          const newRoadmap = {
+            name: `${selectedTrack.name} Roadmap`,
+            stages: roadmapRes.stages,
+          };
+          localStorage.setItem("skillpilot-custom-roadmap", JSON.stringify(newRoadmap));
+          const pct = roadmapRes.progress?.percentage ?? 0;
+          localStorage.setItem("skillpilot-roadmap-progress", String(pct));
+          window.dispatchEvent(
+            new CustomEvent("skillpilot-progress-updated", { detail: { progress: pct } }),
+          );
+        }
+
+        await refreshActivityAndStreakFromBackend();
+        onClose();
+        return;
+      } catch (error) {
+        console.error("Failed to save career goal to MySQL:", error);
+      }
+    }
+
+    // Fallback: Update local storage when guest
+    saveUserProfile(profileUpdate);
+
     if (loadTrackRoadmap && selectedTrack) {
       const newRoadmap = {
         name: `${selectedTrack.name} Roadmap`,
@@ -66,7 +108,6 @@ export default function GoalCustomizerModal({ isOpen, onClose }) {
       };
       localStorage.setItem("skillpilot-custom-roadmap", JSON.stringify(newRoadmap));
 
-      // Calculate progress
       const allSkills = selectedTrack.stages.flatMap((s) => s.skills || []);
       const completed = allSkills.filter((s) => s.completed).length;
       const pct = allSkills.length ? Math.round((completed / allSkills.length) * 100) : 0;
